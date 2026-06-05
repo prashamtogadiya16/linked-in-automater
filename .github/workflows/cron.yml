@@ -1,0 +1,79 @@
+name: Daily LinkedIn AI Post
+
+on:
+  schedule:
+    # Runs every day at 09:00 UTC
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+    inputs:
+      topic:
+        description: 'The technical topic to research and publish'
+        required: true
+        default: 'Latest advancements in distributed systems and cloud-native architectures'
+        type: string
+
+env:
+  BACKEND_URL: ${{ secrets.BACKEND_URL }}
+  CRON_SECRET: ${{ secrets.CRON_SECRET }}
+
+jobs:
+  publish-linkedin-post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Determine topic
+        id: topic
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "value=${{ github.event.inputs.topic }}" >> "$GITHUB_OUTPUT"
+          else
+            TOPICS=(
+              "Latest advancements in distributed systems and cloud-native architectures"
+              "Modern approaches to API design and microservices communication patterns"
+              "Emerging trends in AI/ML infrastructure and MLOps pipelines"
+              "Advanced TypeScript patterns and Node.js runtime optimizations"
+              "Zero-trust security models and modern authentication frameworks"
+              "Real-time data streaming architectures with Kafka and event sourcing"
+              "WebAssembly and the future of edge computing workloads"
+            )
+            INDEX=$(( $(date +%j) % ${#TOPICS[@]} ))
+            echo "value=${TOPICS[$INDEX]}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Trigger AI Research & Publish Pipeline
+        run: |
+          echo "🚀 Triggering pipeline for topic: ${{ steps.topic.outputs.value }}"
+
+          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST \
+            "${BACKEND_URL}/api/agent/cron" \
+            -H "Content-Type: application/json" \
+            -d '{
+              "topic": "${{ steps.topic.outputs.value }}",
+              "secret": "'"${CRON_SECRET}"'"
+            }')
+
+          HTTP_CODE=$(echo "$RESPONSE" | tail -n 1)
+          BODY=$(echo "$RESPONSE" | head -n -1)
+
+          echo "📡 Response Code: ${HTTP_CODE}"
+          echo "📋 Response Body: ${BODY}"
+
+          if [ "$HTTP_CODE" -ge 200 ] && [ "$HTTP_CODE" -lt 300 ]; then
+            echo "✅ Pipeline executed successfully!"
+          else
+            echo "❌ Pipeline failed with status ${HTTP_CODE}"
+            exit 1
+          fi
+
+      - name: Log execution summary
+        if: always()
+        run: |
+          echo "=========================================="
+          echo "  LinkedIn AI Automator - Execution Log"
+          echo "=========================================="
+          echo "  Trigger:  ${{ github.event_name }}"
+          echo "  Topic:    ${{ steps.topic.outputs.value }}"
+          echo "  Time:     $(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          echo "  Run ID:   ${{ github.run_id }}"
+          echo "=========================================="
